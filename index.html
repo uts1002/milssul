@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>밀물과 썰물 — 보령 바다 탐구</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" />
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.css" />
+<style>
+  html { -webkit-text-size-adjust: 100%; }
+  body { font-family: "Pretendard", "Noto Sans KR", sans-serif; letter-spacing: -0.01em; }
+  canvas { touch-action: none; }
+  .tab-btn.active { background:#0d9488; color:#fff; }
+</style>
+<script>
+  tailwind.config = { theme: { extend: { colors: {
+    primary: { DEFAULT: "#0d9488", hover: "#0f766e", light: "#ccfbf1" },
+  } } } };
+</script>
+</head>
+<body class="bg-gray-50 min-h-screen">
+<div class="max-w-2xl lg:max-w-5xl mx-auto p-5 sm:p-6 space-y-5">
+
+  <header class="space-y-1">
+    <p class="text-sm font-semibold text-primary">6학년 과학 · 지구와 바다</p>
+    <h1 class="text-3xl sm:text-4xl font-bold text-gray-900">밀물과 썰물, 보령 바다 탐구</h1>
+    <p class="text-base sm:text-lg text-gray-700">원리를 이해하고, 물때표를 읽고, 직접 조개를 캐봐요.</p>
+  </header>
+
+  <!-- 탭 -->
+  <div class="grid grid-cols-3 gap-2 bg-white rounded-2xl shadow-sm p-2">
+    <button class="tab-btn active py-3 px-2 rounded-xl font-semibold text-sm sm:text-base text-gray-700" data-tab="sim">1부 · 원리</button>
+    <button class="tab-btn py-3 px-2 rounded-xl font-semibold text-sm sm:text-base text-gray-700" data-tab="quiz">2부 · 물때 퀴즈</button>
+    <button class="tab-btn py-3 px-2 rounded-xl font-semibold text-sm sm:text-base text-gray-700" data-tab="timing">3부 · 갯벌 도전</button>
+  </div>
+
+  <!-- ===== 1부: 시뮬레이터 ===== -->
+  <section id="tab-sim" class="space-y-5"></section>
+
+  <!-- ===== 2부: 퀴즈 ===== -->
+  <section id="tab-quiz" class="hidden space-y-5"></section>
+
+  <!-- ===== 3부: 타이밍 게임 ===== -->
+  <section id="tab-timing" class="hidden space-y-5"></section>
+
+  <p class="text-center text-xs text-gray-400 pb-4">물때 자료 출처 · 국립해양조사원 보령 조석예보</p>
+</div>
+
+<script>
+// ===== 공통: 보령 6월 물때 데이터 =====
+const tideData = [
+  { date: "6월 1일", high: ["04:03", "16:05"], low: ["10:47", "22:37"] },
+  { date: "6월 2일", high: ["04:37", "16:39"], low: ["11:21", "23:09"] },
+  { date: "6월 3일", high: ["05:10", "17:13"], low: ["11:54", "23:41"] },
+  { date: "6월 4일", high: ["05:44", "17:47"], low: ["12:28"] },
+  { date: "6월 5일", high: ["06:18", "18:23"], low: ["00:14", "13:03"] },
+  { date: "6월 6일", high: ["06:55", "19:04"], low: ["00:49", "13:40"] },
+  { date: "6월 7일", high: ["07:36", "19:52"], low: ["01:29", "14:22"] },
+];
+function toMin(s){const[h,m]=s.split(":").map(Number);return h*60+m;}
+function fmt(min){min=((min%1440)+1440)%1440;const h=Math.floor(min/60),m=min%60;return String(h).padStart(2,"0")+":"+String(m).padStart(2,"0");}
+
+// ===== 탭 전환 =====
+const tabs = document.querySelectorAll(".tab-btn");
+const sections = { sim:document.getElementById("tab-sim"), quiz:document.getElementById("tab-quiz"), timing:document.getElementById("tab-timing") };
+tabs.forEach(btn => btn.onclick = () => {
+  tabs.forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+  Object.values(sections).forEach(s => s.classList.add("hidden"));
+  sections[btn.dataset.tab].classList.remove("hidden");
+  if (btn.dataset.tab === "sim") { simResize(); simDraw(); }
+  if (btn.dataset.tab === "timing") { beachResize(); tDraw(); }
+});
+
+// PART_SIM
+sections.sim.innerHTML = `
+ <div class="lg:grid lg:grid-cols-2 lg:gap-5 lg:items-start space-y-5 lg:space-y-0">
+  <div class="space-y-5">
+    <div class="bg-white rounded-2xl shadow-sm p-4 sm:p-5">
+      <canvas id="sky" class="w-full rounded-xl bg-gray-900 block"></canvas>
+      <p class="text-center text-sm text-gray-500 mt-3">달을 손가락이나 마우스로 끌어서 위치를 바꿔보세요.</p>
+    </div>
+    <div class="grid grid-cols-2 gap-3">
+      <div class="bg-white rounded-2xl shadow-sm p-4">
+        <p class="text-sm text-gray-500">해안 마을의 지금</p>
+        <p id="tideState" class="text-2xl font-bold text-gray-900 mt-1">—</p>
+        <p id="tideDesc" class="text-sm text-gray-700 mt-1">지구를 돌려보세요</p>
+      </div>
+      <div class="bg-white rounded-2xl shadow-sm p-4">
+        <p class="text-sm text-gray-500">물의 높이</p>
+        <div class="mt-2 h-9 bg-gray-100 rounded-lg overflow-hidden flex items-end">
+          <div id="levelBar" class="bg-primary w-full" style="height:50%"></div>
+        </div>
+        <p id="levelText" class="text-sm text-gray-700 mt-1">보통</p>
+      </div>
+    </div>
+  </div>
+  <div class="space-y-5">
+    <div class="bg-white rounded-2xl shadow-sm p-5 space-y-5">
+      <div>
+        <div class="flex items-center justify-between mb-2">
+          <label for="spin" class="text-base font-medium text-gray-900">지구 돌리기 (하루의 시간)</label>
+          <span id="clock" class="text-base font-semibold text-primary tabular-nums">0시</span>
+        </div>
+        <input id="spin" type="range" min="0" max="24" step="0.1" value="0" class="w-full h-2 accent-primary cursor-pointer" />
+        <p class="text-sm text-gray-500 mt-1">손잡이를 끌면서 마을이 만조와 간조를 몇 번 겪는지 세어보세요.</p>
+      </div>
+      <button id="autoBtn" class="w-full py-4 px-6 bg-primary text-white rounded-2xl font-semibold active:bg-primary-hover">하루 자동으로 돌리기</button>
+    </div>
+    <div class="bg-white rounded-2xl shadow-sm p-5 space-y-3">
+      <h2 class="text-xl font-bold text-gray-900">무슨 일이 일어난 걸까요?</h2>
+      <p class="text-base text-gray-700 leading-relaxed">달이 바닷물을 끌어당겨서, 달과 가까운 쪽 바다가 부풀어 올라요. 신기하게도 <span class="font-semibold text-gray-900">반대쪽 바다도 함께 부풀어</span> 올라서, 물이 솟은 곳이 두 군데 생겨요.</p>
+      <p class="text-base text-gray-700 leading-relaxed">지구가 하루에 한 바퀴 돌기 때문에, 해안 마을은 부푼 곳을 <span class="font-semibold text-gray-900">하루에 두 번</span> 지나가요. 부푼 곳에 오면 <span class="font-semibold text-primary">만조(밀물)</span>, 들어간 곳에 오면 <span class="font-semibold text-primary">간조(썰물)</span>예요.</p>
+      <p class="text-base text-gray-700 leading-relaxed">실제로 보령은 하루에 만조와 간조가 각각 두 번씩 찾아와요. 2부와 3부에서 보령의 진짜 물때표로 직접 확인해봐요.</p>
+    </div>
+  </div>
+ </div>
+`;
+
+const simCanvas = document.getElementById("sky");
+const sctx = simCanvas.getContext("2d");
+const spin = document.getElementById("spin");
+const clock = document.getElementById("clock");
+const autoBtn = document.getElementById("autoBtn");
+const tideState = document.getElementById("tideState");
+const tideDesc = document.getElementById("tideDesc");
+const levelBar = document.getElementById("levelBar");
+const levelText = document.getElementById("levelText");
+
+let SW=0, SH=0, scx=0, scy=0, earthR=0;
+function simResize(){
+  const cssW = simCanvas.clientWidth || 600;
+  const cssH = Math.max(300, Math.min(440, cssW*0.62));
+  const dpr = window.devicePixelRatio || 1;
+  simCanvas.width = cssW*dpr; simCanvas.height = cssH*dpr;
+  sctx.setTransform(dpr,0,0,dpr,0,0);
+  SW=cssW; SH=cssH; scx=SW/2; scy=SH/2; earthR=Math.min(SW,SH)*0.16;
+}
+let moonAngle=0; const moonDist=0.40; let simAuto=false, frameCount=0, simTime=0, dragging=false;
+
+function simDraw(){
+  sctx.clearRect(0,0,SW,SH);
+  sctx.fillStyle="#0f172a"; sctx.fillRect(0,0,SW,SH);
+  const ax=Math.cos(moonAngle), ay=Math.sin(moonAngle);
+  const baseR=earthR*1.30, amp=earthR*0.55;
+  // 바닷물 부풂
+  sctx.save(); sctx.translate(scx,scy);
+  const axisAngle=Math.atan2(ay,ax); sctx.rotate(axisAngle);
+  sctx.beginPath();
+  for(let a=0;a<=Math.PI*2+0.01;a+=0.04){
+    const rr=baseR+amp*(Math.cos(a)**2);
+    const x=rr*Math.cos(a), y=rr*Math.sin(a);
+    if(a===0)sctx.moveTo(x,y);else sctx.lineTo(x,y);
+  }
+  sctx.closePath(); sctx.fillStyle="rgba(13,148,136,0.55)"; sctx.fill();
+  sctx.strokeStyle="rgba(45,212,191,0.9)"; sctx.lineWidth=2; sctx.stroke(); sctx.restore();
+  // 지구
+  sctx.beginPath(); sctx.arc(scx,scy,earthR,0,Math.PI*2);
+  sctx.fillStyle="#1e3a5f"; sctx.fill(); sctx.strokeStyle="#3b82f6"; sctx.lineWidth=2; sctx.stroke();
+  const t=simTime; const villageAngle=-(t/24)*Math.PI*2;
+  // 대륙(함께 자전)
+  sctx.save(); sctx.beginPath(); sctx.arc(scx,scy,earthR,0,Math.PI*2); sctx.clip();
+  sctx.translate(scx,scy); sctx.rotate(villageAngle); sctx.fillStyle="#2f5e3f";
+  sctx.beginPath(); sctx.arc(-earthR*0.3,-earthR*0.25,earthR*0.38,0,Math.PI*2); sctx.fill();
+  sctx.beginPath(); sctx.arc(earthR*0.35,earthR*0.3,earthR*0.3,0,Math.PI*2); sctx.fill();
+  sctx.beginPath(); sctx.arc(earthR*0.1,-earthR*0.55,earthR*0.2,0,Math.PI*2); sctx.fill(); sctx.restore();
+  // 마을
+  const vx=scx+earthR*Math.cos(villageAngle), vy=scy+earthR*Math.sin(villageAngle);
+  sctx.beginPath(); sctx.arc(vx,vy,10,0,Math.PI*2); sctx.fillStyle="#fbbf24"; sctx.fill();
+  sctx.strokeStyle="#fff"; sctx.lineWidth=3; sctx.stroke();
+  sctx.fillStyle="#fde68a"; sctx.font="bold 14px Pretendard,sans-serif"; sctx.textAlign="center";
+  sctx.fillText("우리 마을", vx+(vx>scx?34:-34), vy+(vy>scy?18:-14));
+  // 달
+  const mx=scx+(SW*moonDist)*Math.cos(moonAngle), my=scy+(SW*moonDist)*Math.sin(moonAngle)*0.7;
+  sctx.beginPath(); sctx.arc(mx,my,18,0,Math.PI*2); sctx.fillStyle="#e5e7eb"; sctx.fill();
+  sctx.strokeStyle="#f9fafb"; sctx.lineWidth=2; sctx.stroke();
+  sctx.fillStyle="#cbd5e1";
+  sctx.beginPath(); sctx.arc(mx-5,my-4,4,0,Math.PI*2); sctx.fill();
+  sctx.beginPath(); sctx.arc(mx+6,my+3,3,0,Math.PI*2); sctx.fill();
+  sctx.fillStyle="#f9fafb"; sctx.font="bold 13px Pretendard,sans-serif"; sctx.fillText("달",mx,my-26);
+  simReadout(villageAngle, axisAngle);
+}
+function simReadout(villageAngle, axisAngle){
+  const closeness=Math.abs(Math.cos(villageAngle-axisAngle));
+  levelBar.style.height=(5+closeness*95)+"%";
+  if(closeness>0.78){ tideState.textContent="만조 (밀물)"; tideState.className="text-2xl font-bold text-primary mt-1"; tideDesc.textContent="바닷물이 가장 높이 들어왔어요"; }
+  else if(closeness<0.30){ tideState.textContent="간조 (썰물)"; tideState.className="text-2xl font-bold text-gray-900 mt-1"; tideDesc.textContent="바닷물이 멀리 빠져나갔어요"; }
+  else { tideState.textContent="바뀌는 중"; tideState.className="text-2xl font-bold text-gray-900 mt-1"; tideDesc.textContent="물이 들어오거나 나가고 있어요"; }
+  levelText.textContent = closeness>0.78?"높음":closeness<0.30?"낮음":"보통";
+  clock.textContent = (Math.floor(simTime)%24)+"시";
+}
+// 달 드래그
+function simAngle(cx2,cy2){ const r=simCanvas.getBoundingClientRect(); return Math.atan2((cy2-r.top-scy)/0.7, cx2-r.left-scx); }
+function nearMoon(cx2,cy2){ const r=simCanvas.getBoundingClientRect(); const mx=scx+(SW*moonDist)*Math.cos(moonAngle), my=scy+(SW*moonDist)*Math.sin(moonAngle)*0.7; return Math.hypot(cx2-r.left-mx, cy2-r.top-my)<40; }
+simCanvas.addEventListener("pointerdown", e=>{ if(nearMoon(e.clientX,e.clientY)){ dragging=true; simCanvas.setPointerCapture(e.pointerId);} });
+simCanvas.addEventListener("pointermove", e=>{ if(dragging){ moonAngle=simAngle(e.clientX,e.clientY); simDraw(); } });
+simCanvas.addEventListener("pointerup", ()=>dragging=false);
+simCanvas.addEventListener("pointercancel", ()=>dragging=false);
+spin.addEventListener("input", ()=>{ simTime=parseFloat(spin.value); simDraw(); });
+let lastTs=0;
+autoBtn.onclick=()=>{ simAuto=!simAuto; autoBtn.textContent=simAuto?"멈추기":"하루 자동으로 돌리기"; if(simAuto){lastTs=0; requestAnimationFrame(simLoop);} };
+function simLoop(ts){
+  if(!simAuto)return; frameCount++;
+  if(!lastTs)lastTs=ts; const dt=(ts-lastTs)/1000; lastTs=ts;
+  simTime+=dt*6; if(simTime>=24)simTime-=24; spin.value=simTime.toFixed(1);
+  if(!dragging){ moonAngle+=(dt*6/24)*(Math.PI*2)/30; if(moonAngle>Math.PI)moonAngle-=Math.PI*2; }
+  simDraw(); requestAnimationFrame(simLoop);
+}
+window.addEventListener("resize", ()=>{ simResize(); simDraw(); });
+simResize(); simDraw();
+// PART_QUIZ
+sections.quiz.innerHTML = `
+  <div class="flex items-center justify-between bg-white rounded-2xl shadow-sm px-5 py-4">
+    <div><p class="text-sm text-gray-500">문제</p><p id="qProgress" class="text-xl font-bold text-gray-900">1 / 5</p></div>
+    <div class="text-right"><p class="text-sm text-gray-500">캔 조개</p><p id="qScore" class="text-xl font-bold text-primary">0개</p></div>
+  </div>
+  <div id="qGame" class="space-y-5">
+    <div class="bg-white rounded-2xl shadow-sm p-5">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-lg font-bold text-gray-900">보령 물때표</h2>
+        <span id="qDate" class="text-sm font-semibold text-primary bg-primary-light px-3 py-1 rounded-full">6월 1일</span>
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div class="bg-blue-50 rounded-xl p-4"><p class="text-sm font-semibold text-blue-700 mb-2">▲ 만조 (밀물·물 가득)</p><div id="qHigh" class="space-y-1 text-gray-900 font-medium tabular-nums"></div></div>
+        <div class="bg-amber-50 rounded-xl p-4"><p class="text-sm font-semibold text-amber-700 mb-2">▼ 간조 (썰물·물 빠짐)</p><div id="qLow" class="space-y-1 text-gray-900 font-medium tabular-nums"></div></div>
+      </div>
+    </div>
+    <div class="bg-white rounded-2xl shadow-sm p-5">
+      <p class="text-lg font-bold text-gray-900 mb-4">이 날 조개를 캐러 갯벌에 들어가기 가장 좋은 시간은?</p>
+      <div id="qOptions" class="grid grid-cols-2 gap-3"></div>
+    </div>
+    <div id="qFeedback" class="hidden rounded-2xl p-5"></div>
+    <button id="qNext" class="hidden w-full py-4 px-6 bg-primary text-white rounded-2xl font-semibold active:bg-primary-hover">다음 문제</button>
+  </div>
+  <div id="qResult" class="hidden bg-white rounded-2xl shadow-sm p-6 text-center space-y-4">
+    <p class="text-5xl">🦪</p><h2 class="text-2xl font-bold text-gray-900">물때 퀴즈 끝!</h2>
+    <p id="qResultText" class="text-lg text-gray-700"></p><p id="qResultMsg" class="text-base text-gray-600"></p>
+    <button id="qRestart" class="w-full py-4 px-6 bg-primary text-white rounded-2xl font-semibold active:bg-primary-hover">다시 도전하기</button>
+  </div>
+  <div class="bg-primary-light rounded-2xl p-5">
+    <p class="text-base font-semibold text-gray-900 mb-1">조개 캐기 꿀팁</p>
+    <p class="text-sm text-gray-700">갯벌은 <span class="font-semibold">간조(썰물)</span> 때 물이 빠져 바닥이 드러나요. 간조 시각 앞뒤로 들어가야 조개를 캘 수 있어요!</p>
+  </div>
+`;
+function qMakeQuestion(day){
+  let lowMins=day.low.map(toMin);
+  let dayLow=lowMins.filter(m=>m>=360&&m<=1140);
+  const targetLow=(dayLow.length?dayLow:lowMins)[0];
+  const highMins=day.high.map(toMin);
+  const correct=fmt(targetLow-20);
+  const wrongs=new Set(); highMins.forEach(h=>wrongs.add(fmt(h)));
+  const between=Math.round((targetLow+(highMins.find(h=>h>targetLow)??highMins[0]+720))/2);
+  wrongs.add(fmt(between)); wrongs.delete(correct);
+  let opts=[correct,...Array.from(wrongs)].slice(0,4);
+  while(opts.length<4){const cand=fmt(targetLow+360+opts.length*60);if(!opts.includes(cand))opts.push(cand);}
+  opts=opts.sort(()=>Math.random()-0.5);
+  return {day,targetLow,correct,options:opts,highMins};
+}
+function qJudge(min,q){
+  const lowDist=Math.abs(min-q.targetLow);
+  let highDist=Math.min(...q.highMins.map(h=>Math.abs(min-h)));
+  if(lowDist<=60)return{good:true,reason:"간조(썰물) 근처라 갯벌이 넓게 드러나요. 조개 캐기 딱 좋아요!"};
+  if(highDist<=60)return{good:false,reason:"만조(밀물) 근처예요. 바닷물이 가득 차서 갯벌이 잠겨요. 위험해요!"};
+  return{good:false,reason:"물이 들어오거나 나가는 중이에요. 갯벌이 충분히 드러나지 않아 어려워요."};
+}
+const QCOUNT=5; let qQuizzes=[], qIdx=0, qScoreN=0, qAnswered=false;
+const qProgress=document.getElementById("qProgress"), qScore=document.getElementById("qScore"), qDate=document.getElementById("qDate");
+const qHigh=document.getElementById("qHigh"), qLow=document.getElementById("qLow"), qOptions=document.getElementById("qOptions");
+const qFeedback=document.getElementById("qFeedback"), qNext=document.getElementById("qNext"), qGame=document.getElementById("qGame"), qResult=document.getElementById("qResult");
+function qStart(){
+  const days=[...tideData].sort(()=>Math.random()-0.5).slice(0,QCOUNT);
+  qQuizzes=days.map(qMakeQuestion); qIdx=0; qScoreN=0;
+  qResult.classList.add("hidden"); qGame.classList.remove("hidden"); qRender();
+}
+function qRender(){
+  qAnswered=false; const q=qQuizzes[qIdx];
+  qProgress.textContent=(qIdx+1)+" / "+QCOUNT; qScore.textContent=qScoreN+"개"; qDate.textContent=q.day.date;
+  qHigh.innerHTML=q.day.high.map(t=>"<div>"+t+"</div>").join("");
+  qLow.innerHTML=q.day.low.map(t=>"<div>"+t+"</div>").join("");
+  qFeedback.classList.add("hidden"); qNext.classList.add("hidden");
+  qNext.textContent=qIdx===QCOUNT-1?"결과 보기":"다음 문제";
+  qOptions.innerHTML="";
+  q.options.forEach(opt=>{
+    const b=document.createElement("button");
+    b.className="py-5 px-4 bg-gray-50 border-2 border-gray-200 rounded-2xl text-xl font-bold text-gray-900 tabular-nums active:bg-gray-100";
+    b.textContent=opt; b.onclick=()=>qChoose(opt,b); qOptions.appendChild(b);
+  });
+}
+function qChoose(opt,btn){
+  if(qAnswered)return; qAnswered=true; const q=qQuizzes[qIdx]; const v=qJudge(toMin(opt),q);
+  Array.from(qOptions.children).forEach(b=>{
+    b.onclick=null;
+    if(b.textContent===q.correct) b.className="py-5 px-4 bg-primary-light border-2 border-primary rounded-2xl text-xl font-bold text-primary tabular-nums";
+    else b.className="py-5 px-4 bg-gray-50 border-2 border-gray-200 rounded-2xl text-xl font-bold text-gray-400 tabular-nums";
+  });
+  if(!v.good) btn.className="py-5 px-4 bg-red-50 border-2 border-red-300 rounded-2xl text-xl font-bold text-red-500 tabular-nums";
+  if(v.good){
+    qScoreN++; qScore.textContent=qScoreN+"개";
+    qFeedback.className="rounded-2xl p-5 bg-primary-light";
+    qFeedback.innerHTML="<p class='text-base font-bold text-gray-900 mb-1'>🦪 조개 한 가득!</p><p class='text-sm text-gray-700'>"+v.reason+"</p><p class='text-sm text-gray-600 mt-2'>이 날 간조는 <span class='font-semibold'>"+fmt(q.targetLow)+"</span> 무렵이에요.</p>";
+  } else {
+    qFeedback.className="rounded-2xl p-5 bg-red-50";
+    qFeedback.innerHTML="<p class='text-base font-bold text-red-600 mb-1'>앗, 조개를 못 캤어요</p><p class='text-sm text-gray-700'>"+v.reason+"</p><p class='text-sm text-gray-600 mt-2'>정답은 <span class='font-semibold text-primary'>"+q.correct+"</span> — 간조("+fmt(q.targetLow)+") 근처예요.</p>";
+  }
+  qFeedback.classList.remove("hidden"); qNext.classList.remove("hidden");
+}
+qNext.onclick=()=>{ if(qIdx<QCOUNT-1){qIdx++;qRender();}else qShowResult(); };
+function qShowResult(){
+  qGame.classList.add("hidden"); qResult.classList.remove("hidden");
+  document.getElementById("qResultText").textContent="조개를 "+qScoreN+"개 / "+QCOUNT+"개 캤어요!";
+  let m; if(qScoreN===QCOUNT)m="완벽해요! 물때표를 정확히 읽는 갯벌 박사님이네요."; else if(qScoreN>=3)m="잘했어요! 간조 때 갯벌이 드러난다는 걸 잘 이해했어요."; else m="다시 도전해봐요. 물이 빠지는 간조 시각을 찾는 게 핵심이에요!";
+  document.getElementById("qResultMsg").textContent=m;
+}
+document.getElementById("qRestart").onclick=qStart;
+qStart();
+// PART_TIMING
+sections.timing.innerHTML = `
+ <div class="lg:grid lg:grid-cols-2 lg:gap-5 lg:items-start space-y-5 lg:space-y-0">
+  <div class="bg-white rounded-2xl shadow-sm p-5">
+    <div class="flex items-center justify-between mb-1">
+      <span id="tDate" class="text-sm font-semibold text-primary bg-primary-light px-3 py-1 rounded-full">6월 1일</span>
+      <span class="flex items-center gap-2">
+        <span id="tSpeed" class="text-xs font-semibold text-amber-700 bg-amber-100 px-2 py-1 rounded-full">빨리 감기 ×1.0</span>
+        <span id="tClock" class="text-2xl font-bold text-gray-900 tabular-nums">06:00</span>
+      </span>
+    </div>
+    <p id="tStatus" class="text-center text-lg font-bold text-gray-700 mt-2 mb-3">물때를 살펴보세요</p>
+    <canvas id="beach" class="w-full rounded-xl block"></canvas>
+  </div>
+  <div class="space-y-5">
+    <div class="grid grid-cols-2 gap-3">
+      <div class="bg-white rounded-2xl shadow-sm p-4 text-center">
+        <p class="text-sm text-gray-500">모은 조개 (누적)</p>
+        <p id="tScore" class="text-3xl font-bold text-primary">0</p>
+        <p class="text-xs text-gray-400 mt-1">최고 <span id="tBest" class="font-semibold text-gray-600">0</span>개</p>
+      </div>
+      <div class="bg-white rounded-2xl shadow-sm p-4 text-center">
+        <p class="text-sm text-gray-500">며칠째 / 상태</p>
+        <p id="tWhere" class="text-2xl font-bold text-gray-900">시작 전</p>
+      </div>
+    </div>
+    <div class="grid grid-cols-2 gap-3">
+      <button id="tEnter" class="py-5 px-4 bg-primary text-white rounded-2xl text-lg font-bold active:bg-primary-hover">갯벌 들어가기</button>
+      <button id="tExit" class="py-5 px-4 bg-gray-200 text-gray-700 rounded-2xl text-lg font-bold active:bg-gray-300">빠져나오기</button>
+    </div>
+    <button id="tStart" class="w-full py-4 px-6 bg-gray-900 text-white rounded-2xl font-semibold active:bg-gray-700">하루 시작 (시간 빠르게 흐름)</button>
+    <div class="bg-primary-light rounded-2xl p-5">
+      <p class="text-base font-semibold text-gray-900 mb-1">어떻게 하나요?</p>
+      <p class="text-sm text-gray-700">시간이 흐르면 보령 물때표대로 바닷물이 차고 빠져요. <span class="font-semibold">물이 빠져 갯벌이 드러났을 때</span> 들어가서 조개를 캐고, <span class="font-semibold">밀물이 들어오기 전에</span> 빠져나오세요. 갯벌에 머무는 동안 조개가 쌓이지만, 물에 잠기면 캔 조개를 잃어요!</p>
+      <p class="text-sm text-gray-700 mt-3 pt-3 border-t border-teal-200"><span class="font-semibold text-amber-700">레벨 안내 ·</span> 날이 갈수록 화면을 <span class="font-semibold">빨리 감기</span> 해서 어려워져요. 이건 <span class="font-semibold">영상을 빠르게 돌리는 것</span>일 뿐, 실제 바다의 밀물·썰물이 빨라지는 건 아니에요. 진짜 밀물과 썰물 주기는 언제나 똑같답니다!</p>
+    </div>
+  </div>
+ </div>
+`;
+// 물높이(0~1) 보간
+function buildEvents(day){
+  const ev=[];
+  day.high.forEach(h=>ev.push({min:toMin(h),type:"H"}));
+  day.low.forEach(l=>ev.push({min:toMin(l),type:"L"}));
+  ev.sort((a,b)=>a.min-b.min);
+  return ev;
+}
+function levelAt(ev,t){
+  if(t<=ev[0].min) return ev[0].type==="H"?1:0;
+  if(t>=ev[ev.length-1].min) return ev[ev.length-1].type==="H"?1:0;
+  let prev=ev[0],next=ev[1];
+  for(let i=0;i<ev.length-1;i++){ if(t>=ev[i].min&&t<=ev[i+1].min){prev=ev[i];next=ev[i+1];break;} }
+  const frac=(t-prev.min)/(next.min-prev.min);
+  const sH=prev.type==="H"?1:0, eH=next.type==="H"?1:0;
+  return sH+(eH-sH)*(1-Math.cos(frac*Math.PI))/2;
+}
+const beach=document.getElementById("beach"), bctx=beach.getContext("2d");
+const tDate=document.getElementById("tDate"), tClock=document.getElementById("tClock"), tStatus=document.getElementById("tStatus"), tSpeedEl=document.getElementById("tSpeed");
+const tScore=document.getElementById("tScore"), tWhere=document.getElementById("tWhere"), tBestEl=document.getElementById("tBest");
+const tEnter=document.getElementById("tEnter"), tExit=document.getElementById("tExit"), tStartBtn=document.getElementById("tStart");
+let tEv=[], tTime=360, tRunning=false, tScoreN=0, tInside=false, tLastTs=0, tClamTimer=0, tDay=null, tEndedMsg="";
+let tDayIdx=0, tGameOver=false, tStarted=false, tBest=0;
+// 최고기록 영구 저장 (GitHub Pages 등에서 작동, 미리보기에선 무시)
+const BEST_KEY="boryeong_clam_best";
+function loadBest(){ try{ const v=localStorage.getItem(BEST_KEY); return v?parseInt(v,10)||0:0; }catch(e){ return 0; } }
+function saveBest(n){ try{ localStorage.setItem(BEST_KEY, String(n)); }catch(e){} }
+tBest = loadBest();
+let BW=0,BH=0;
+function beachResize(){
+  const cssW=beach.clientWidth||600;
+  const cssH=Math.max(220, Math.min(320, cssW*0.5)); // 폭에 비례, 220~320 범위
+  const dpr=window.devicePixelRatio||1;
+  beach.width=cssW*dpr; beach.height=cssH*dpr; bctx.setTransform(dpr,0,0,dpr,0,0); BW=cssW; BH=cssH;
+}
+function speedMult(){
+  // 레벨(일수)에 따라 빨리 감기 배속. 1일째 ×1.0, 이후 0.4씩 증가
+  return 1 + tDayIdx*0.4;
+}
+function tStart(){
+  // 게임 전체 시작: 조개 누적 0, 첫 날부터
+  tScoreN=0; tDayIdx=0; tGameOver=false; tStarted=true;
+  startDay();
+}
+function startDay(){
+  tDay=tideData[tDayIdx % tideData.length];
+  tEv=buildEvents(tDay); tDate.textContent=tDay.date;
+  tTime=300; tInside=false; tRunning=true; tClamTimer=0; tEndedMsg="";
+  tStartBtn.textContent="진행 중...";
+  tWhere.textContent="물가";
+  tLastTs=0; requestAnimationFrame(tLoop);
+}
+function tLoop(ts){
+  if(!tRunning){ tDraw(); return; }
+  if(!tLastTs)tLastTs=ts; const dt=(ts-tLastTs)/1000; tLastTs=ts;
+  tTime += dt*90*speedMult(); // 기본 1.5시간/초 × 레벨 배속
+  if(tTime>=1320){
+    // 하루 무사히 끝 → 다음 날로 누적 진행
+    tRunning=false; tInside=false;
+    tDayIdx++;
+    tEndedMsg="🌙 "+tDay.date+" 무사히 끝! 다음 날로";
+    tStartBtn.textContent="다음 날 시작 ("+tideData[tDayIdx % tideData.length].date+")";
+    tDraw(); return;
+  }
+  const lv=levelAt(tEv,tTime);
+  if(tInside){
+    if(lv>0.55){ // 물이 절반 이상 차면 잠김 → 게임오버
+      tScoreN=0; tInside=false; tRunning=false; tGameOver=true;
+      tEndedMsg="💧 밀물에 잠겼어요! 조개를 모두 잃고 게임 끝";
+      tStartBtn.textContent="처음부터 다시";
+      tDraw(); return;
+    }
+    if(lv<0.35){ // 갯벌 드러난 동안 조개 채집
+      tClamTimer+=dt;
+      if(tClamTimer>=0.5){ tScoreN++; tClamTimer=0; }
+    }
+  }
+  tDraw(); requestAnimationFrame(tLoop);
+}
+// 사람 그리기 (머리, 몸통, 다리. 갯벌이면 밀짚모자+양동이)
+function drawPerson(x, y, working){
+  // 다리
+  bctx.strokeStyle="#1f3a5f"; bctx.lineWidth=4; bctx.lineCap="round";
+  bctx.beginPath(); bctx.moveTo(x-4,y+4); bctx.lineTo(x-6,y+16); bctx.moveTo(x+4,y+4); bctx.lineTo(x+6,y+16); bctx.stroke();
+  // 몸통
+  bctx.fillStyle = working ? "#0d9488" : "#2563eb";
+  bctx.beginPath();
+  bctx.moveTo(x-7,y-8); bctx.lineTo(x+7,y-8); bctx.lineTo(x+6,y+5); bctx.lineTo(x-6,y+5); bctx.closePath(); bctx.fill();
+  // 팔
+  bctx.strokeStyle = working ? "#0d9488" : "#2563eb"; bctx.lineWidth=4;
+  if(working){ // 허리 굽혀 조개 캐는 느낌: 한 팔 아래로
+    bctx.beginPath(); bctx.moveTo(x-6,y-6); bctx.lineTo(x-12,y+6); bctx.moveTo(x+6,y-6); bctx.lineTo(x+11,y+2); bctx.stroke();
+  } else {
+    bctx.beginPath(); bctx.moveTo(x-6,y-6); bctx.lineTo(x-10,y+4); bctx.moveTo(x+6,y-6); bctx.lineTo(x+10,y+4); bctx.stroke();
+  }
+  // 머리
+  bctx.fillStyle="#f5c89a"; bctx.beginPath(); bctx.arc(x,y-15,7,0,Math.PI*2); bctx.fill();
+  if(working){
+    // 밀짚모자
+    bctx.fillStyle="#d9a441";
+    bctx.beginPath(); bctx.ellipse(x,y-18,12,4,0,0,Math.PI*2); bctx.fill();
+    bctx.beginPath(); bctx.ellipse(x,y-21,6,5,0,0,Math.PI*2); bctx.fill();
+    // 양동이
+    bctx.fillStyle="#e2554b";
+    bctx.fillRect(x+10,y-2,8,10);
+    bctx.strokeStyle="#b03a32"; bctx.lineWidth=2; bctx.beginPath(); bctx.arc(x+14,y-2,4,Math.PI,0); bctx.stroke();
+  }
+}
+
+function tDraw(){
+  bctx.clearRect(0,0,BW,BH);
+
+  const lv = tEv.length?levelAt(tEv,tTime):0.5;
+  const horizon = BH*0.30;            // 수평선 높이
+
+  // 하늘 (그라데이션)
+  let sky=bctx.createLinearGradient(0,0,0,horizon);
+  sky.addColorStop(0,"#bae6fd"); sky.addColorStop(1,"#e0f2fe");
+  bctx.fillStyle=sky; bctx.fillRect(0,0,BW,horizon);
+
+  // 갯벌 바닥 (수평선 아래 전체, 원근감 있는 갈색)
+  let mud=bctx.createLinearGradient(0,horizon,0,BH);
+  mud.addColorStop(0,"#b89968"); mud.addColorStop(1,"#8a6d42");
+  bctx.fillStyle=mud; bctx.fillRect(0,horizon,BW,BH-horizon);
+
+  // 갯벌 질감 (물웅덩이 점들)
+  bctx.fillStyle="rgba(120,95,60,0.4)";
+  for(let i=0;i<14;i++){
+    const gx=(i*97%BW), gy=horizon+((i*53)%(BH-horizon));
+    bctx.beginPath(); bctx.ellipse(gx,gy,6+(i%3)*2,2+(i%2),0,0,Math.PI*2); bctx.fill();
+  }
+
+  // 바닷물: 오른쪽 위에서 좌하단으로 대각선으로 차오름
+  const front = lv * 1.35;
+  bctx.save();
+  let water=bctx.createLinearGradient(BW,horizon,0,BH);
+  water.addColorStop(0,"rgba(8,120,110,0.92)");
+  water.addColorStop(1,"rgba(20,160,150,0.80)");
+  bctx.fillStyle=water;
+  bctx.beginPath();
+  // 물이 왼쪽으로 침범하는 정도: front>0.15부터 들어옴
+  const leftPenetration = Math.max(0,(front-0.15))/1.2; // 0~1
+  const xLeftEdge = BW*(1-leftPenetration);   // 물이 왼쪽으로 어디까지 왔나(상단)
+  bctx.moveTo(BW, horizon);                   // 우상
+  bctx.lineTo(BW, BH);                        // 우하
+  bctx.lineTo(BW*(1-leftPenetration), BH);    // 하단 좌로
+  bctx.lineTo(xLeftEdge - BW*0.08, horizon);  // 상단 좌로(대각선)
+  bctx.closePath(); bctx.fill();
+  // 물결 가장자리 (흰 거품선)
+  bctx.strokeStyle="rgba(255,255,255,0.7)"; bctx.lineWidth=3;
+  bctx.beginPath();
+  bctx.moveTo(xLeftEdge - BW*0.08, horizon);
+  bctx.lineTo(BW*(1-leftPenetration), BH);
+  bctx.stroke();
+  bctx.restore();
+
+  // 사람 위치: 갯벌 안이면 화면 중앙(물에 가까움), 물가면 왼쪽 뭍
+  const px = tInside ? BW*0.42 : BW*0.10;
+  const py = tInside ? BH*0.66 : BH*0.80;
+  // 그림자
+  bctx.fillStyle="rgba(0,0,0,0.18)"; bctx.beginPath();
+  bctx.ellipse(px, py+18, 15, 5, 0, 0, Math.PI*2); bctx.fill();
+  // 사람(캔버스 도형 — 어떤 기기에서도 또렷)
+  drawPerson(px, py, tInside);
+  // 뭍(왼쪽 안전지대) 표시
+  bctx.fillStyle="rgba(94,140,80,0.9)";
+  bctx.beginPath(); bctx.moveTo(0,horizon); bctx.lineTo(BW*0.04,horizon); bctx.lineTo(0,BH); bctx.closePath(); bctx.fill();
+  bctx.fillStyle="#3f6b34"; bctx.font="bold 11px Pretendard,sans-serif"; bctx.textAlign="left";
+  bctx.fillText("뭍", 4, horizon+16);
+
+  // 물이 사람에게 얼마나 가까운지 위험 표시
+  const dangerLine = BW*(1-leftPenetration);
+  if(tInside && dangerLine < px+60){
+    bctx.fillStyle="rgba(220,38,38,0.85)"; bctx.font="bold 14px Pretendard,sans-serif"; bctx.textAlign="center";
+    bctx.fillText("⚠ 물이 가까워요!", BW*0.5, horizon+24);
+  }
+
+  // 상태 텍스트/시계
+  tClock.textContent=fmt(Math.floor(tTime));
+  tSpeedEl.textContent="빨리 감기 ×"+speedMult().toFixed(1);
+  tScore.textContent=String(tScoreN);
+  if(tScoreN>tBest){ tBest=tScoreN; saveBest(tBest); }
+  tBestEl.textContent=String(tBest);
+  const dayNo = (tDayIdx % tideData.length) + 1;
+  tWhere.textContent = tRunning ? (dayNo+"일째 · "+(tInside?"갯벌 안":"물가")) : (tInside?"갯벌 안":"물가");
+  if(!tRunning && tEndedMsg){ tStatus.textContent=tEndedMsg; tStatus.className="text-center text-lg font-bold text-gray-900 mt-2 mb-3"; }
+  else if(lv<0.35){ tStatus.textContent="지금은 간조! 갯벌이 드러났어요"; tStatus.className="text-center text-lg font-bold text-primary mt-2 mb-3"; }
+  else if(lv>0.65){ tStatus.textContent="지금은 만조! 물이 가득 찼어요"; tStatus.className="text-center text-lg font-bold text-blue-600 mt-2 mb-3"; }
+  else { tStatus.textContent="물이 들어오거나 나가는 중"; tStatus.className="text-center text-lg font-bold text-gray-700 mt-2 mb-3"; }
+}
+tEnter.onclick=()=>{
+  if(!tRunning){ return; }
+  const lv=levelAt(tEv,tTime);
+  if(lv>0.55){ // 물 많을 때 들어가면 잠김 → 0개 게임오버
+    tScoreN=0; tInside=false; tRunning=false; tGameOver=true;
+    tEndedMsg="💧 물이 가득한데 들어갔어요! 조개를 모두 잃고 게임 끝";
+    tStartBtn.textContent="처음부터 다시";
+    tDraw(); return;
+  }
+  tInside=true;
+};
+tExit.onclick=()=>{ if(tRunning) tInside=false; };
+tStartBtn.onclick=()=>{
+  if(tRunning) return;            // 진행 중엔 무시
+  if(tGameOver || !tStarted) tStart();  // 게임오버/최초 → 처음부터
+  else startDay();                // 무사히 끝난 뒤 → 다음 날 누적
+};
+window.addEventListener("resize", ()=>{ beachResize(); tDraw(); });
+beachResize(); tEv=buildEvents(tideData[0]); tDay=tideData[0]; tDraw();
+</script>
+</body>
+</html>
