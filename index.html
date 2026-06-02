@@ -345,7 +345,7 @@ sections.timing.innerHTML = `
       <button id="tEnter" class="py-5 px-4 bg-primary text-white rounded-2xl text-lg font-bold active:bg-primary-hover">갯벌 들어가기</button>
       <button id="tExit" class="py-5 px-4 bg-gray-200 text-gray-700 rounded-2xl text-lg font-bold active:bg-gray-300">빠져나오기</button>
     </div>
-    <button id="tStart" class="w-full py-4 px-6 bg-gray-900 text-white rounded-2xl font-semibold active:bg-gray-700">하루 시작 (시간 빠르게 흐름)</button>
+    <button id="tStart" class="w-full py-4 px-6 bg-gray-900 text-white rounded-2xl font-semibold active:bg-gray-700">게임 시작 (여러 날 이어서 도전)</button>
     <div class="bg-primary-light rounded-2xl p-5">
       <p class="text-base font-semibold text-gray-900 mb-1">어떻게 하나요?</p>
       <p class="text-sm text-gray-700">시간이 흐르면 보령 물때표대로 바닷물이 차고 빠져요. <span class="font-semibold">물이 빠져 갯벌이 드러났을 때</span> 들어가서 조개를 캐고, <span class="font-semibold">밀물이 들어오기 전에</span> 빠져나오세요. 갯벌에 머무는 동안 조개가 쌓이지만, 물에 잠기면 캔 조개를 잃어요!</p>
@@ -401,7 +401,7 @@ function tStart(){
 function startDay(){
   tDay=tideData[tDayIdx % tideData.length];
   tEv=buildEvents(tDay); tDate.textContent=tDay.date;
-  tTime=300; tInside=false; tRunning=true; tClamTimer=0; tEndedMsg="";
+  tTime=0; tInside=false; tRunning=true; tClamTimer=0; tEndedMsg="";
   tStartBtn.textContent="진행 중...";
   tWhere.textContent="물가";
   tLastTs=0; requestAnimationFrame(tLoop);
@@ -410,13 +410,13 @@ function tLoop(ts){
   if(!tRunning){ tDraw(); return; }
   if(!tLastTs)tLastTs=ts; const dt=(ts-tLastTs)/1000; tLastTs=ts;
   tTime += dt*90*speedMult(); // 기본 1.5시간/초 × 레벨 배속
-  if(tTime>=1320){
-    // 하루 무사히 끝 → 다음 날로 누적 진행
-    tRunning=false; tInside=false;
+  if(tTime>=1440){
+    // 하루(24시) 끝 → 멈추지 않고 다음 날로 자동 연결
     tDayIdx++;
-    tEndedMsg="🌙 "+tDay.date+" 무사히 끝! 다음 날로";
-    tStartBtn.textContent="다음 날 시작 ("+tideData[tDayIdx % tideData.length].date+")";
-    tDraw(); return;
+    tDay=tideData[tDayIdx % tideData.length];
+    tEv=buildEvents(tDay); tDate.textContent=tDay.date;
+    tTime=0;                       // 다음 날 0시부터 이어서
+    if(tInside) tInside=false;     // 자정엔 일단 물가에서 시작
   }
   const lv=levelAt(tEv,tTime);
   if(tInside){
@@ -557,9 +557,8 @@ tEnter.onclick=()=>{
 };
 tExit.onclick=()=>{ if(tRunning) tInside=false; };
 tStartBtn.onclick=()=>{
-  if(tRunning) return;            // 진행 중엔 무시
-  if(tGameOver || !tStarted) tStart();  // 게임오버/최초 → 처음부터
-  else startDay();                // 무사히 끝난 뒤 → 다음 날 누적
+  if(tRunning) return;       // 진행 중엔 무시
+  tStart();                  // 시작 또는 게임오버 후 처음부터
 };
 window.addEventListener("resize", ()=>{ beachResize(); tDraw(); });
 beachResize(); tEv=buildEvents(tideData[0]); tDay=tideData[0]; tDraw();
