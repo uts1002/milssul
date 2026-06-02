@@ -137,7 +137,7 @@ function simResize(){
   sctx.setTransform(dpr,0,0,dpr,0,0);
   SW=cssW; SH=cssH; scx=SW/2; scy=SH/2; earthR=Math.min(SW,SH)*0.16;
 }
-let moonAngle=0; const moonDist=0.40; let simAuto=false, frameCount=0, simTime=0, dragging=false;
+let moonAngle=0; const moonDist=0.46; let simAuto=false, frameCount=0, simTime=0, dragging=false;
 
 function simDraw(){
   sctx.clearRect(0,0,SW,SH);
@@ -172,13 +172,14 @@ function simDraw(){
   sctx.fillStyle="#fde68a"; sctx.font="bold 14px Pretendard,sans-serif"; sctx.textAlign="center";
   sctx.fillText("우리 마을", vx+(vx>scx?34:-34), vy+(vy>scy?18:-14));
   // 달
-  const mx=scx+(SW*moonDist)*Math.cos(moonAngle), my=scy+(SW*moonDist)*Math.sin(moonAngle)*0.7;
-  sctx.beginPath(); sctx.arc(mx,my,18,0,Math.PI*2); sctx.fillStyle="#e5e7eb"; sctx.fill();
+  const moonR = Math.max(18, SW*0.035);
+  const mx=scx+(SW*moonDist)*Math.cos(moonAngle), my=scy+(SW*moonDist)*Math.sin(moonAngle)*0.78;
+  sctx.beginPath(); sctx.arc(mx,my,moonR,0,Math.PI*2); sctx.fillStyle="#e5e7eb"; sctx.fill();
   sctx.strokeStyle="#f9fafb"; sctx.lineWidth=2; sctx.stroke();
   sctx.fillStyle="#cbd5e1";
-  sctx.beginPath(); sctx.arc(mx-5,my-4,4,0,Math.PI*2); sctx.fill();
-  sctx.beginPath(); sctx.arc(mx+6,my+3,3,0,Math.PI*2); sctx.fill();
-  sctx.fillStyle="#f9fafb"; sctx.font="bold 13px Pretendard,sans-serif"; sctx.fillText("달",mx,my-26);
+  sctx.beginPath(); sctx.arc(mx-moonR*0.28,my-moonR*0.22,moonR*0.22,0,Math.PI*2); sctx.fill();
+  sctx.beginPath(); sctx.arc(mx+moonR*0.33,my+moonR*0.17,moonR*0.17,0,Math.PI*2); sctx.fill();
+  sctx.fillStyle="#f9fafb"; sctx.font="bold 13px Pretendard,sans-serif"; sctx.fillText("달",mx,my-moonR-8);
   simReadout(villageAngle, axisAngle);
 }
 function simReadout(villageAngle, axisAngle){
@@ -191,8 +192,8 @@ function simReadout(villageAngle, axisAngle){
   clock.textContent = (Math.floor(simTime)%24)+"시";
 }
 // 달 드래그
-function simAngle(cx2,cy2){ const r=simCanvas.getBoundingClientRect(); return Math.atan2((cy2-r.top-scy)/0.7, cx2-r.left-scx); }
-function nearMoon(cx2,cy2){ const r=simCanvas.getBoundingClientRect(); const mx=scx+(SW*moonDist)*Math.cos(moonAngle), my=scy+(SW*moonDist)*Math.sin(moonAngle)*0.7; return Math.hypot(cx2-r.left-mx, cy2-r.top-my)<40; }
+function simAngle(cx2,cy2){ const r=simCanvas.getBoundingClientRect(); return Math.atan2((cy2-r.top-scy)/0.78, cx2-r.left-scx); }
+function nearMoon(cx2,cy2){ const r=simCanvas.getBoundingClientRect(); const mx=scx+(SW*moonDist)*Math.cos(moonAngle), my=scy+(SW*moonDist)*Math.sin(moonAngle)*0.78; const hit=Math.max(44, SW*0.07); return Math.hypot(cx2-r.left-mx, cy2-r.top-my)<hit; }
 simCanvas.addEventListener("pointerdown", e=>{ if(nearMoon(e.clientX,e.clientY)){ dragging=true; simCanvas.setPointerCapture(e.pointerId);} });
 simCanvas.addEventListener("pointermove", e=>{ if(dragging){ moonAngle=simAngle(e.clientX,e.clientY); simDraw(); } });
 simCanvas.addEventListener("pointerup", ()=>dragging=false);
@@ -389,8 +390,8 @@ function beachResize(){
   beach.width=cssW*dpr; beach.height=cssH*dpr; bctx.setTransform(dpr,0,0,dpr,0,0); BW=cssW; BH=cssH;
 }
 function speedMult(){
-  // 레벨(일수)에 따라 빨리 감기 배속. 1일째 ×1.0, 이후 0.4씩 증가
-  return 1 + tDayIdx*0.4;
+  // 레벨(일수)에 따라 빨리 감기 배속. 완만하게 증가, 최대 ×2.5로 상한
+  return Math.min(2.5, 1 + tDayIdx*0.18);
 }
 function tStart(){
   // 게임 전체 시작: 조개 누적 0, 첫 날부터
@@ -419,7 +420,7 @@ function tLoop(ts){
   }
   const lv=levelAt(tEv,tTime);
   if(tInside){
-    if(lv>0.55){ // 물이 절반 이상 차면 잠김 → 게임오버
+    if(lv>0.7){ // 물이 사람에게 닿을 만큼 차면 잠김 → 게임오버
       tScoreN=0; tInside=false; tRunning=false; tGameOver=true;
       tEndedMsg="💧 밀물에 잠겼어요! 조개를 모두 잃고 게임 끝";
       tStartBtn.textContent="처음부터 다시";
@@ -546,7 +547,7 @@ function tDraw(){
 tEnter.onclick=()=>{
   if(!tRunning){ return; }
   const lv=levelAt(tEv,tTime);
-  if(lv>0.55){ // 물 많을 때 들어가면 잠김 → 0개 게임오버
+  if(lv>0.7){ // 물 많을 때 들어가면 잠김 → 0개 게임오버
     tScoreN=0; tInside=false; tRunning=false; tGameOver=true;
     tEndedMsg="💧 물이 가득한데 들어갔어요! 조개를 모두 잃고 게임 끝";
     tStartBtn.textContent="처음부터 다시";
