@@ -30,10 +30,11 @@
 
   <!-- 탭 -->
   <div class="grid grid-cols-3 gap-2 bg-white rounded-2xl shadow-sm p-2">
-    <button class="tab-btn active py-3 px-2 rounded-xl font-semibold text-sm sm:text-base text-gray-700" data-tab="sim">1부 · 원리</button>
-    <button class="tab-btn py-3 px-2 rounded-xl font-semibold text-sm sm:text-base text-gray-700" data-tab="quiz">2부 · 물때 퀴즈</button>
-    <button class="tab-btn py-3 px-2 rounded-xl font-semibold text-sm sm:text-base text-gray-700" data-tab="timing">3부 · 갯벌 도전</button>
+    <button id="tabSim" class="tab-btn active py-3 px-2 rounded-xl font-semibold text-sm sm:text-base text-gray-700" data-tab="sim">1부 · 원리</button>
+    <button id="tabQuiz" class="tab-btn py-3 px-2 rounded-xl font-semibold text-sm sm:text-base text-gray-400" data-tab="quiz">🔒 2부 · 물때 퀴즈</button>
+    <button id="tabTiming" class="tab-btn py-3 px-2 rounded-xl font-semibold text-sm sm:text-base text-gray-400" data-tab="timing">🔒 3부 · 갯벌 도전</button>
   </div>
+  <p id="lockMsg" class="hidden text-center text-sm text-amber-700 bg-amber-50 rounded-xl py-2 px-3"></p>
 
   <!-- ===== 1부: 시뮬레이터 ===== -->
   <section id="tab-sim" class="space-y-5"></section>
@@ -61,17 +62,45 @@ const tideData = [
 function toMin(s){const[h,m]=s.split(":").map(Number);return h*60+m;}
 function fmt(min){min=((min%1440)+1440)%1440;const h=Math.floor(min/60),m=min%60;return String(h).padStart(2,"0")+":"+String(m).padStart(2,"0");}
 
+// ===== 단계별 잠금 시스템 =====
+const PROG_KEY="boryeong_progress";
+let unlocked = { quiz:false, timing:false };
+function loadProgress(){ try{ const v=localStorage.getItem(PROG_KEY); if(v){ const p=JSON.parse(v); unlocked.quiz=!!p.quiz; unlocked.timing=!!p.timing; } }catch(e){} }
+function saveProgress(){ try{ localStorage.setItem(PROG_KEY, JSON.stringify(unlocked)); }catch(e){} }
+loadProgress();
+
+const tabQuiz=document.getElementById("tabQuiz"), tabTiming=document.getElementById("tabTiming"), lockMsg=document.getElementById("lockMsg");
+function refreshTabLocks(){
+  if(unlocked.quiz){ tabQuiz.textContent="2부 · 물때 퀴즈"; tabQuiz.classList.remove("text-gray-400"); tabQuiz.classList.add("text-gray-700"); }
+  if(unlocked.timing){ tabTiming.textContent="3부 · 갯벌 도전"; tabTiming.classList.remove("text-gray-400"); tabTiming.classList.add("text-gray-700"); }
+}
+function unlock(tab){
+  if(tab==="quiz" && !unlocked.quiz){ unlocked.quiz=true; saveProgress(); refreshTabLocks(); }
+  if(tab==="timing" && !unlocked.timing){ unlocked.timing=true; saveProgress(); refreshTabLocks(); }
+}
+function showLockMsg(text){
+  lockMsg.textContent=text; lockMsg.classList.remove("hidden");
+  clearTimeout(lockMsg._t); lockMsg._t=setTimeout(()=>lockMsg.classList.add("hidden"), 3000);
+}
+
 // ===== 탭 전환 =====
 const tabs = document.querySelectorAll(".tab-btn");
 const sections = { sim:document.getElementById("tab-sim"), quiz:document.getElementById("tab-quiz"), timing:document.getElementById("tab-timing") };
-tabs.forEach(btn => btn.onclick = () => {
+function switchTab(tab){
   tabs.forEach(b => b.classList.remove("active"));
-  btn.classList.add("active");
+  document.getElementById(tab==="sim"?"tabSim":tab==="quiz"?"tabQuiz":"tabTiming").classList.add("active");
   Object.values(sections).forEach(s => s.classList.add("hidden"));
-  sections[btn.dataset.tab].classList.remove("hidden");
-  if (btn.dataset.tab === "sim") { simResize(); simDraw(); }
-  if (btn.dataset.tab === "timing") { beachResize(); tDraw(); }
+  sections[tab].classList.remove("hidden");
+  if (tab === "sim") { simResize(); simDraw(); }
+  if (tab === "timing") { beachResize(); tDraw(); }
+}
+tabs.forEach(btn => btn.onclick = () => {
+  const tab = btn.dataset.tab;
+  if(tab==="quiz" && !unlocked.quiz){ showLockMsg("1부에서 '하루 자동으로 돌리기'를 한 번 해보면 열려요!"); return; }
+  if(tab==="timing" && !unlocked.timing){ showLockMsg("2부 물때 퀴즈를 끝까지 풀면 열려요!"); return; }
+  switchTab(tab);
 });
+refreshTabLocks();
 
 // PART_SIM
 sections.sim.innerHTML = `
@@ -200,7 +229,7 @@ simCanvas.addEventListener("pointerup", ()=>dragging=false);
 simCanvas.addEventListener("pointercancel", ()=>dragging=false);
 spin.addEventListener("input", ()=>{ simTime=parseFloat(spin.value); simDraw(); });
 let lastTs=0;
-autoBtn.onclick=()=>{ simAuto=!simAuto; autoBtn.textContent=simAuto?"멈추기":"하루 자동으로 돌리기"; if(simAuto){lastTs=0; requestAnimationFrame(simLoop);} };
+autoBtn.onclick=()=>{ simAuto=!simAuto; autoBtn.textContent=simAuto?"멈추기":"하루 자동으로 돌리기"; if(simAuto){ if(!unlocked.quiz){ unlock("quiz"); showLockMsg("🎉 2부 물때 퀴즈가 열렸어요!"); } lastTs=0; requestAnimationFrame(simLoop);} };
 function simLoop(ts){
   if(!simAuto)return; frameCount++;
   if(!lastTs)lastTs=ts; const dt=(ts-lastTs)/1000; lastTs=ts;
@@ -311,7 +340,9 @@ function qShowResult(){
   qGame.classList.add("hidden"); qResult.classList.remove("hidden");
   document.getElementById("qResultText").textContent="조개를 "+qScoreN+"개 / "+QCOUNT+"개 캤어요!";
   let m; if(qScoreN===QCOUNT)m="완벽해요! 물때표를 정확히 읽는 갯벌 박사님이네요."; else if(qScoreN>=3)m="잘했어요! 간조 때 갯벌이 드러난다는 걸 잘 이해했어요."; else m="다시 도전해봐요. 물이 빠지는 간조 시각을 찾는 게 핵심이에요!";
-  document.getElementById("qResultMsg").textContent=m;
+  const wasLocked = !unlocked.timing;
+  unlock("timing");
+  document.getElementById("qResultMsg").textContent = m + (wasLocked ? " 🎉 이제 3부 갯벌 도전이 열렸어요!" : "");
 }
 document.getElementById("qRestart").onclick=qStart;
 qStart();
@@ -429,7 +460,7 @@ function tLoop(ts){
   }
   const lv=levelAt(tEv,tTime);
   if(tInside){
-    if(lv>0.7){ // 물이 사람에게 닿을 만큼 차면 잠김 → 게임오버
+    if(lv>0.58){ // 물이 사람 발치에 닿으면 잠김 → 게임오버
       tScoreN=0; tInside=false; tRunning=false; tGameOver=true;
       tEndedMsg="💧 밀물에 잠겼어요! 조개를 모두 잃고 게임 끝";
       tStartBtn.textContent="처음부터 다시";
@@ -556,7 +587,7 @@ function tDraw(){
 tEnter.onclick=()=>{
   if(!tRunning){ return; }
   const lv=levelAt(tEv,tTime);
-  if(lv>0.7){ // 물 많을 때 들어가면 잠김 → 0개 게임오버
+  if(lv>0.58){ // 물 많을 때 들어가면 잠김 → 0개 게임오버
     tScoreN=0; tInside=false; tRunning=false; tGameOver=true;
     tEndedMsg="💧 물이 가득한데 들어갔어요! 조개를 모두 잃고 게임 끝";
     tStartBtn.textContent="처음부터 다시";
