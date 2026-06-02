@@ -362,6 +362,14 @@ function buildEvents(day){
   ev.sort((a,b)=>a.min-b.min);
   return ev;
 }
+// 여러 날을 하나의 연속된 타임라인으로 잇기 (자정 넘어도 물높이 연속)
+function buildTimeline(){
+  const tl=[];
+  tideData.forEach((day,i)=>{
+    buildEvents(day).forEach(e=>tl.push({min:e.min+i*1440, type:e.type}));
+  });
+  return tl;  // 절대분 기준 정렬된 이벤트
+}
 function levelAt(ev,t){
   if(t<=ev[0].min) return ev[0].type==="H"?1:0;
   if(t>=ev[ev.length-1].min) return ev[ev.length-1].type==="H"?1:0;
@@ -390,18 +398,16 @@ function beachResize(){
   beach.width=cssW*dpr; beach.height=cssH*dpr; bctx.setTransform(dpr,0,0,dpr,0,0); BW=cssW; BH=cssH;
 }
 function speedMult(){
-  // 레벨(일수)에 따라 빨리 감기 배속. 완만하게 증가, 최대 ×2.5로 상한
-  return Math.min(2.5, 1 + tDayIdx*0.18);
+  // 레벨(일수)에 따라 빨리 감기 배속. 완만하게 증가, 최대 ×3.0으로 상한
+  return Math.min(3.0, 1 + tDayIdx*0.18);
 }
 function tStart(){
-  // 게임 전체 시작: 조개 누적 0, 첫 날부터
-  tScoreN=0; tDayIdx=0; tGameOver=false; tStarted=true;
-  startDay();
-}
-function startDay(){
-  tDay=tideData[tDayIdx % tideData.length];
-  tEv=buildEvents(tDay); tDate.textContent=tDay.date;
-  tTime=0; tInside=false; tRunning=true; tClamTimer=0; tEndedMsg="";
+  // 게임 전체 시작: 조개 누적 0, 연속 타임라인 첫날 새벽부터
+  tScoreN=0; tGameOver=false; tStarted=true;
+  tEv=buildTimeline();           // 7일 전체를 하나의 연속 타임라인으로
+  tTime=180;                     // 새벽 3시부터 시작(첫 간조까지 적당한 대기)
+  tDayIdx=0; tInside=false; tRunning=true; tClamTimer=0; tEndedMsg="";
+  tDay=tideData[0]; tDate.textContent=tDay.date;
   tStartBtn.textContent="진행 중...";
   tWhere.textContent="물가";
   tLastTs=0; requestAnimationFrame(tLoop);
@@ -410,13 +416,16 @@ function tLoop(ts){
   if(!tRunning){ tDraw(); return; }
   if(!tLastTs)tLastTs=ts; const dt=(ts-tLastTs)/1000; tLastTs=ts;
   tTime += dt*90*speedMult(); // 기본 1.5시간/초 × 레벨 배속
-  if(tTime>=1440){
-    // 하루(24시) 끝 → 멈추지 않고 다음 날로 자동 연결
-    tDayIdx++;
-    tDay=tideData[tDayIdx % tideData.length];
-    tEv=buildEvents(tDay); tDate.textContent=tDay.date;
-    tTime=0;                       // 다음 날 0시부터 이어서
-    if(tInside) tInside=false;     // 자정엔 일단 물가에서 시작
+  // 절대시간 → 며칠째인지 계산 (타임라인 끝나면 처음 날로 순환)
+  const totalDays = tideData.length;
+  let newDayIdx = Math.floor(tTime/1440);
+  if(newDayIdx >= totalDays){     // 마지막 날 지나면 다시 첫날로(시간은 연속 유지)
+    tTime -= totalDays*1440; newDayIdx = 0;
+  }
+  if(newDayIdx !== tDayIdx){      // 날짜가 바뀌면 표시만 갱신(물높이는 연속)
+    tDayIdx = newDayIdx;
+    tDay = tideData[tDayIdx];
+    tDate.textContent = tDay.date;
   }
   const lv=levelAt(tEv,tTime);
   if(tInside){
@@ -561,7 +570,7 @@ tStartBtn.onclick=()=>{
   tStart();                  // 시작 또는 게임오버 후 처음부터
 };
 window.addEventListener("resize", ()=>{ beachResize(); tDraw(); });
-beachResize(); tEv=buildEvents(tideData[0]); tDay=tideData[0]; tDraw();
+beachResize(); tEv=buildTimeline(); tDay=tideData[0]; tTime=180; tDraw();
 </script>
 </body>
 </html>
