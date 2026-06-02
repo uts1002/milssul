@@ -20,7 +20,7 @@
 </script>
 </head>
 <body class="bg-gray-50 min-h-screen">
-<div class="max-w-2xl lg:max-w-5xl mx-auto p-5 sm:p-6 space-y-5">
+<div class="max-w-2xl lg:max-w-4xl mx-auto p-5 sm:p-6 space-y-5">
 
   <header class="space-y-1">
     <p class="text-sm font-semibold text-primary">6학년 과학 · 지구와 바다</p>
@@ -104,8 +104,8 @@ refreshTabLocks();
 
 // PART_SIM
 sections.sim.innerHTML = `
- <div class="lg:grid lg:grid-cols-2 lg:gap-5 lg:items-start space-y-5 lg:space-y-0">
-  <div class="space-y-5">
+ <div class="lg:grid lg:grid-cols-5 lg:gap-5 lg:items-start space-y-5 lg:space-y-0">
+  <div class="space-y-5 lg:col-span-3">
     <div class="bg-white rounded-2xl shadow-sm p-4 sm:p-5">
       <canvas id="sky" class="w-full rounded-xl bg-gray-900 block"></canvas>
       <p class="text-center text-sm text-gray-500 mt-3">달을 손가락이나 마우스로 끌어서 위치를 바꿔보세요.</p>
@@ -125,7 +125,7 @@ sections.sim.innerHTML = `
       </div>
     </div>
   </div>
-  <div class="space-y-5">
+  <div class="space-y-5 lg:col-span-2">
     <div class="bg-white rounded-2xl shadow-sm p-5 space-y-5">
       <div>
         <div class="flex items-center justify-between mb-2">
@@ -160,13 +160,13 @@ const levelText = document.getElementById("levelText");
 let SW=0, SH=0, scx=0, scy=0, earthR=0;
 function simResize(){
   const cssW = simCanvas.clientWidth || 600;
-  const cssH = Math.max(300, Math.min(440, cssW*0.62));
+  const cssH = Math.max(300, Math.min(420, cssW*0.66));
   const dpr = window.devicePixelRatio || 1;
-  simCanvas.width = cssW*dpr; simCanvas.height = cssH*dpr;
+  simCanvas.width = Math.round(cssW*dpr); simCanvas.height = Math.round(cssH*dpr);
   sctx.setTransform(dpr,0,0,dpr,0,0);
-  SW=cssW; SH=cssH; scx=SW/2; scy=SH/2; earthR=Math.min(SW,SH)*0.16;
+  SW=cssW; SH=cssH; scx=SW/2; scy=SH/2; earthR=SH*0.2;
 }
-let moonAngle=0; const moonDist=0.46; let simAuto=false, frameCount=0, simTime=0, dragging=false;
+let moonAngle=0; let simAuto=false, frameCount=0, simTime=0, dragging=false;
 
 function simDraw(){
   sctx.clearRect(0,0,SW,SH);
@@ -201,8 +201,9 @@ function simDraw(){
   sctx.fillStyle="#fde68a"; sctx.font="bold 14px Pretendard,sans-serif"; sctx.textAlign="center";
   sctx.fillText("우리 마을", vx+(vx>scx?34:-34), vy+(vy>scy?18:-14));
   // 달
-  const moonR = Math.max(18, SW*0.035);
-  const mx=scx+(SW*moonDist)*Math.cos(moonAngle), my=scy+(SW*moonDist)*Math.sin(moonAngle)*0.78;
+  const moonR = Math.max(20, earthR*0.45);
+  const moonOrbit = earthR*2.7;
+  const mx=scx+moonOrbit*Math.cos(moonAngle), my=scy+moonOrbit*Math.sin(moonAngle)*0.82;
   sctx.beginPath(); sctx.arc(mx,my,moonR,0,Math.PI*2); sctx.fillStyle="#e5e7eb"; sctx.fill();
   sctx.strokeStyle="#f9fafb"; sctx.lineWidth=2; sctx.stroke();
   sctx.fillStyle="#cbd5e1";
@@ -221,8 +222,8 @@ function simReadout(villageAngle, axisAngle){
   clock.textContent = (Math.floor(simTime)%24)+"시";
 }
 // 달 드래그
-function simAngle(cx2,cy2){ const r=simCanvas.getBoundingClientRect(); return Math.atan2((cy2-r.top-scy)/0.78, cx2-r.left-scx); }
-function nearMoon(cx2,cy2){ const r=simCanvas.getBoundingClientRect(); const mx=scx+(SW*moonDist)*Math.cos(moonAngle), my=scy+(SW*moonDist)*Math.sin(moonAngle)*0.78; const hit=Math.max(44, SW*0.07); return Math.hypot(cx2-r.left-mx, cy2-r.top-my)<hit; }
+function simAngle(cx2,cy2){ const r=simCanvas.getBoundingClientRect(); return Math.atan2((cy2-r.top-scy)/0.82, cx2-r.left-scx); }
+function nearMoon(cx2,cy2){ const r=simCanvas.getBoundingClientRect(); const moonOrbit=earthR*2.7; const mx=scx+moonOrbit*Math.cos(moonAngle), my=scy+moonOrbit*Math.sin(moonAngle)*0.82; const hit=Math.max(48, earthR*0.7); return Math.hypot(cx2-r.left-mx, cy2-r.top-my)<hit; }
 simCanvas.addEventListener("pointerdown", e=>{ if(nearMoon(e.clientX,e.clientY)){ dragging=true; simCanvas.setPointerCapture(e.pointerId);} });
 simCanvas.addEventListener("pointermove", e=>{ if(dragging){ moonAngle=simAngle(e.clientX,e.clientY); simDraw(); } });
 simCanvas.addEventListener("pointerup", ()=>dragging=false);
@@ -415,7 +416,7 @@ const tDate=document.getElementById("tDate"), tClock=document.getElementById("tC
 const tScore=document.getElementById("tScore"), tWhere=document.getElementById("tWhere"), tBestEl=document.getElementById("tBest");
 const tEnter=document.getElementById("tEnter"), tExit=document.getElementById("tExit"), tStartBtn=document.getElementById("tStart");
 let tEv=[], tTime=360, tRunning=false, tScoreN=0, tInside=false, tLastTs=0, tClamTimer=0, tDay=null, tEndedMsg="";
-let tDayIdx=0, tGameOver=false, tStarted=false, tBest=0;
+let tDayIdx=0, tGameOver=false, tStarted=false, tBest=0, tElapsedDays=0;
 // 최고기록 영구 저장 (GitHub Pages 등에서 작동, 미리보기에선 무시)
 const BEST_KEY="boryeong_clam_best";
 function loadBest(){ try{ const v=localStorage.getItem(BEST_KEY); return v?parseInt(v,10)||0:0; }catch(e){ return 0; } }
@@ -429,15 +430,15 @@ function beachResize(){
   beach.width=cssW*dpr; beach.height=cssH*dpr; bctx.setTransform(dpr,0,0,dpr,0,0); BW=cssW; BH=cssH;
 }
 function speedMult(){
-  // 레벨(일수)에 따라 빨리 감기 배속. 완만하게 증가, 최대 ×3.0으로 상한
-  return Math.min(3.0, 1 + tDayIdx*0.18);
+  // 누적 경과 일수에 따라 빨리 감기 배속. 순환과 무관하게 계속 증가, 최대 ×3.0
+  return Math.min(3.0, 1 + tElapsedDays*0.18);
 }
 function tStart(){
   // 게임 전체 시작: 조개 누적 0, 연속 타임라인 첫날 새벽부터
   tScoreN=0; tGameOver=false; tStarted=true;
   tEv=buildTimeline();           // 7일 전체를 하나의 연속 타임라인으로
   tTime=180;                     // 새벽 3시부터 시작(첫 간조까지 적당한 대기)
-  tDayIdx=0; tInside=false; tRunning=true; tClamTimer=0; tEndedMsg="";
+  tDayIdx=0; tElapsedDays=0; tInside=false; tRunning=true; tClamTimer=0; tEndedMsg="";
   tDay=tideData[0]; tDate.textContent=tDay.date;
   tStartBtn.textContent="진행 중...";
   tWhere.textContent="물가";
@@ -453,10 +454,11 @@ function tLoop(ts){
   if(newDayIdx >= totalDays){     // 마지막 날 지나면 다시 첫날로(시간은 연속 유지)
     tTime -= totalDays*1440; newDayIdx = 0;
   }
-  if(newDayIdx !== tDayIdx){      // 날짜가 바뀌면 표시만 갱신(물높이는 연속)
+  if(newDayIdx !== tDayIdx){      // 날짜가 바뀌면 표시 갱신 + 누적일수 증가(물높이는 연속)
     tDayIdx = newDayIdx;
     tDay = tideData[tDayIdx];
     tDate.textContent = tDay.date;
+    tElapsedDays++;               // 순환과 무관하게 계속 누적 → 속도 계속 증가
   }
   const lv=levelAt(tEv,tTime);
   if(tInside){
