@@ -235,7 +235,7 @@ function simLoop(ts){
   if(!simAuto)return; frameCount++;
   if(!lastTs)lastTs=ts; const dt=(ts-lastTs)/1000; lastTs=ts;
   simTime+=dt*6; if(simTime>=24)simTime-=24; spin.value=simTime.toFixed(1);
-  if(!dragging){ moonAngle+=(dt*6/24)*(Math.PI*2)/30; if(moonAngle>Math.PI)moonAngle-=Math.PI*2; }
+  if(!dragging){ moonAngle-=(dt*6/24)*(Math.PI*2)/30; if(moonAngle<-Math.PI)moonAngle+=Math.PI*2; }
   simDraw(); requestAnimationFrame(simLoop);
 }
 window.addEventListener("resize", ()=>{ simResize(); simDraw(); });
