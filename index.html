@@ -108,7 +108,7 @@ sections.sim.innerHTML = `
   <div class="space-y-5 lg:col-span-3">
     <div class="bg-white rounded-2xl shadow-sm p-4 sm:p-5">
       <canvas id="sky" class="w-full rounded-xl bg-gray-900 block"></canvas>
-      <p class="text-center text-sm text-gray-500 mt-3">달을 손가락이나 마우스로 끌어서 위치를 바꿔보세요.</p>
+      <p class="text-center text-sm text-gray-500 mt-3">지구를 둘러싼 <span class="font-semibold text-blue-500">파란 부분이 바닷물</span>이에요. 달을 끌어서 위치를 바꿔보세요.</p>
     </div>
     <div class="grid grid-cols-2 gap-3">
       <div class="bg-white rounded-2xl shadow-sm p-4">
@@ -117,11 +117,10 @@ sections.sim.innerHTML = `
         <p id="tideDesc" class="text-sm text-gray-700 mt-1">지구를 돌려보세요</p>
       </div>
       <div class="bg-white rounded-2xl shadow-sm p-4">
-        <p class="text-sm text-gray-500">물의 높이</p>
-        <div class="mt-2 h-9 bg-gray-100 rounded-lg overflow-hidden flex items-end">
-          <div id="levelBar" class="bg-primary w-full" style="height:50%"></div>
-        </div>
-        <p id="levelText" class="text-sm text-gray-700 mt-1">보통</p>
+        <p class="text-sm text-gray-500 mb-2">우리 마을 해변</p>
+        <canvas id="shore" class="w-full rounded-lg block bg-sky-100"></canvas>
+        <p id="levelText" class="text-sm text-gray-700 mt-2 text-center font-medium">보통</p>
+      </div>
       </div>
     </div>
   </div>
@@ -136,12 +135,21 @@ sections.sim.innerHTML = `
         <p class="text-sm text-gray-500 mt-1">손잡이를 끌면서 마을이 만조와 간조를 몇 번 겪는지 세어보세요.</p>
       </div>
       <button id="autoBtn" class="w-full py-4 px-6 bg-primary text-white rounded-2xl font-semibold active:bg-primary-hover">하루 자동으로 돌리기</button>
+      <div>
+        <p class="text-sm text-gray-500 mb-2">돌리는 속도</p>
+        <div class="grid grid-cols-3 gap-2">
+          <button class="simspeed-btn py-2 px-3 rounded-xl font-semibold text-sm bg-gray-100 text-gray-700" data-spd="0.5">느리게 ×0.5</button>
+          <button class="simspeed-btn py-2 px-3 rounded-xl font-semibold text-sm bg-primary text-white" data-spd="1">보통 ×1</button>
+          <button class="simspeed-btn py-2 px-3 rounded-xl font-semibold text-sm bg-gray-100 text-gray-700" data-spd="2">빠르게 ×2</button>
+        </div>
+      </div>
     </div>
     <div class="bg-white rounded-2xl shadow-sm p-5 space-y-3">
       <h2 class="text-xl font-bold text-gray-900">무슨 일이 일어난 걸까요?</h2>
       <p class="text-base text-gray-700 leading-relaxed">달이 바닷물을 끌어당겨서, 달과 가까운 쪽 바다가 부풀어 올라요. 신기하게도 <span class="font-semibold text-gray-900">반대쪽 바다도 함께 부풀어</span> 올라서, 물이 솟은 곳이 두 군데 생겨요.</p>
       <p class="text-base text-gray-700 leading-relaxed">지구가 하루에 한 바퀴 돌기 때문에, 해안 마을은 부푼 곳을 <span class="font-semibold text-gray-900">하루에 두 번</span> 지나가요. 부푼 곳에 오면 <span class="font-semibold text-primary">만조(밀물)</span>, 들어간 곳에 오면 <span class="font-semibold text-primary">간조(썰물)</span>예요.</p>
       <p class="text-base text-gray-700 leading-relaxed">실제로 보령은 하루에 만조와 간조가 각각 두 번씩 찾아와요. 2부와 3부에서 보령의 진짜 물때표로 직접 확인해봐요.</p>
+      <p class="text-sm text-gray-500 leading-relaxed pt-2 border-t border-gray-100">참고로 지구는 하루에 한 바퀴 자전하고, 달은 약 한 달에 걸쳐 지구를 한 바퀴 돌아요. 둘 다 같은 방향(반시계)으로 돌지만, 달이 훨씬 느려서 하루 동안에는 거의 제자리처럼 보인답니다.</p>
     </div>
   </div>
  </div>
@@ -154,10 +162,12 @@ const clock = document.getElementById("clock");
 const autoBtn = document.getElementById("autoBtn");
 const tideState = document.getElementById("tideState");
 const tideDesc = document.getElementById("tideDesc");
-const levelBar = document.getElementById("levelBar");
+const shoreCanvas = document.getElementById("shore");
+const shctx = shoreCanvas.getContext("2d");
 const levelText = document.getElementById("levelText");
 
 let SW=0, SH=0, scx=0, scy=0, earthR=0;
+let SHW=0, SHH=0;
 function simResize(){
   const cssW = simCanvas.clientWidth || 600;
   const cssH = Math.max(300, Math.min(420, cssW*0.66));
@@ -165,6 +175,12 @@ function simResize(){
   simCanvas.width = Math.round(cssW*dpr); simCanvas.height = Math.round(cssH*dpr);
   sctx.setTransform(dpr,0,0,dpr,0,0);
   SW=cssW; SH=cssH; scx=SW/2; scy=SH/2; earthR=SH*0.2;
+  // 해변 미니뷰 캔버스
+  const shw = shoreCanvas.clientWidth || 200;
+  const shh = 90;
+  shoreCanvas.width = Math.round(shw*dpr); shoreCanvas.height = Math.round(shh*dpr);
+  shctx.setTransform(dpr,0,0,dpr,0,0);
+  SHW=shw; SHH=shh;
 }
 let moonAngle=0; let simAuto=false, frameCount=0, simTime=0, dragging=false;
 
@@ -182,15 +198,15 @@ function simDraw(){
     const x=rr*Math.cos(a), y=rr*Math.sin(a);
     if(a===0)sctx.moveTo(x,y);else sctx.lineTo(x,y);
   }
-  sctx.closePath(); sctx.fillStyle="rgba(13,148,136,0.55)"; sctx.fill();
-  sctx.strokeStyle="rgba(45,212,191,0.9)"; sctx.lineWidth=2; sctx.stroke(); sctx.restore();
+  sctx.closePath(); sctx.fillStyle="rgba(37,99,235,0.6)"; sctx.fill();
+  sctx.strokeStyle="rgba(96,165,250,0.95)"; sctx.lineWidth=2.5; sctx.stroke(); sctx.restore();
   // 지구
   sctx.beginPath(); sctx.arc(scx,scy,earthR,0,Math.PI*2);
-  sctx.fillStyle="#1e3a5f"; sctx.fill(); sctx.strokeStyle="#3b82f6"; sctx.lineWidth=2; sctx.stroke();
+  sctx.fillStyle="#3d4a2a"; sctx.fill(); sctx.strokeStyle="#5a6b3a"; sctx.lineWidth=2; sctx.stroke();
   const t=simTime; const villageAngle=-(t/24)*Math.PI*2;
   // 대륙(함께 자전)
   sctx.save(); sctx.beginPath(); sctx.arc(scx,scy,earthR,0,Math.PI*2); sctx.clip();
-  sctx.translate(scx,scy); sctx.rotate(villageAngle); sctx.fillStyle="#2f5e3f";
+  sctx.translate(scx,scy); sctx.rotate(villageAngle); sctx.fillStyle="#6b8e3a";
   sctx.beginPath(); sctx.arc(-earthR*0.3,-earthR*0.25,earthR*0.38,0,Math.PI*2); sctx.fill();
   sctx.beginPath(); sctx.arc(earthR*0.35,earthR*0.3,earthR*0.3,0,Math.PI*2); sctx.fill();
   sctx.beginPath(); sctx.arc(earthR*0.1,-earthR*0.55,earthR*0.2,0,Math.PI*2); sctx.fill(); sctx.restore();
@@ -201,7 +217,7 @@ function simDraw(){
   sctx.fillStyle="#fde68a"; sctx.font="bold 14px Pretendard,sans-serif"; sctx.textAlign="center";
   sctx.fillText("우리 마을", vx+(vx>scx?34:-34), vy+(vy>scy?18:-14));
   // 달
-  const moonR = Math.max(20, earthR*0.45);
+  const moonR = Math.max(14, earthR*0.3);
   const moonOrbit = earthR*2.7;
   const mx=scx+moonOrbit*Math.cos(moonAngle), my=scy+moonOrbit*Math.sin(moonAngle)*0.82;
   sctx.beginPath(); sctx.arc(mx,my,moonR,0,Math.PI*2); sctx.fillStyle="#e5e7eb"; sctx.fill();
@@ -210,16 +226,83 @@ function simDraw(){
   sctx.beginPath(); sctx.arc(mx-moonR*0.28,my-moonR*0.22,moonR*0.22,0,Math.PI*2); sctx.fill();
   sctx.beginPath(); sctx.arc(mx+moonR*0.33,my+moonR*0.17,moonR*0.17,0,Math.PI*2); sctx.fill();
   sctx.fillStyle="#f9fafb"; sctx.font="bold 13px Pretendard,sans-serif"; sctx.fillText("달",mx,my-moonR-8);
+  // 공전 방향 안내 화살표 (자동 회전 중에만) — 달이 느려도 도는 방향을 보여줌
+  if(simAuto){
+    // 달은 반시계 방향(angle 감소). 진행 방향 접선 = angle에서 살짝 앞선 지점
+    const aheadAngle = moonAngle - 0.32;
+    const ahx = scx + moonOrbit*Math.cos(aheadAngle), ahy = scy + moonOrbit*Math.sin(aheadAngle)*0.82;
+    // 화살촉 방향(현재 위치→앞선 위치)
+    const dx = ahx-mx, dy = ahy-my; const len=Math.hypot(dx,dy)||1;
+    const ux=dx/len, uy=dy/len;
+    sctx.strokeStyle="#fcd34d"; sctx.fillStyle="#fcd34d"; sctx.lineWidth=2.5;
+    // 짧은 선
+    const sx=mx+ux*(moonR+6), sy=my+uy*(moonR+6);
+    const ex=mx+ux*(moonR+22), ey=my+uy*(moonR+22);
+    sctx.beginPath(); sctx.moveTo(sx,sy); sctx.lineTo(ex,ey); sctx.stroke();
+    // 화살촉
+    const ang=Math.atan2(uy,ux);
+    sctx.beginPath();
+    sctx.moveTo(ex,ey);
+    sctx.lineTo(ex-8*Math.cos(ang-0.4), ey-8*Math.sin(ang-0.4));
+    sctx.lineTo(ex-8*Math.cos(ang+0.4), ey-8*Math.sin(ang+0.4));
+    sctx.closePath(); sctx.fill();
+  }
+  // "바닷물" 라벨 — 가장 부푼 양쪽 끝에 표시 (이게 물이라는 걸 알려줌)
+  const bulgeR = baseR + amp; // 부푼 끝까지 거리
+  const labelX1 = scx + bulgeR*Math.cos(axisAngle), labelY1 = scy + bulgeR*Math.sin(axisAngle);
+  const labelX2 = scx - bulgeR*Math.cos(axisAngle), labelY2 = scy - bulgeR*Math.sin(axisAngle);
+  sctx.fillStyle="#bfdbfe"; sctx.font="bold 13px Pretendard,sans-serif"; sctx.textAlign="center";
+  sctx.fillText("바닷물", labelX1, labelY1 + (labelY1>scy?16:-8));
+  sctx.fillText("바닷물", labelX2, labelY2 + (labelY2>scy?16:-8));
   simReadout(villageAngle, axisAngle);
 }
 function simReadout(villageAngle, axisAngle){
   const closeness=Math.abs(Math.cos(villageAngle-axisAngle));
-  levelBar.style.height=(5+closeness*95)+"%";
+  drawShore(closeness);
   if(closeness>0.78){ tideState.textContent="만조 (밀물)"; tideState.className="text-2xl font-bold text-primary mt-1"; tideDesc.textContent="바닷물이 가장 높이 들어왔어요"; }
   else if(closeness<0.30){ tideState.textContent="간조 (썰물)"; tideState.className="text-2xl font-bold text-gray-900 mt-1"; tideDesc.textContent="바닷물이 멀리 빠져나갔어요"; }
   else { tideState.textContent="바뀌는 중"; tideState.className="text-2xl font-bold text-gray-900 mt-1"; tideDesc.textContent="물이 들어오거나 나가고 있어요"; }
-  levelText.textContent = closeness>0.78?"높음":closeness<0.30?"낮음":"보통";
+  levelText.textContent = closeness>0.78?"물이 가득 (만조)":closeness<0.30?"물이 빠짐 (간조)":"바뀌는 중";
   clock.textContent = (Math.floor(simTime)%24)+"시";
+}
+// 해변 미니뷰: 물높이(0~1)에 따라 수평 수면이 오르내림
+function drawShore(level){
+  if(!SHW) return;
+  shctx.clearRect(0,0,SHW,SHH);
+  // 하늘
+  shctx.fillStyle="#dbeafe"; shctx.fillRect(0,0,SHW,SHH);
+  // 모래 해변: 왼쪽(뭍, 높음) → 오른쪽(바다, 낮음)으로 경사진 바닥
+  const sandLeftY = SHH*0.30;   // 왼쪽 모래 표면 높이(위쪽)
+  const sandRightY = SHH*0.95;  // 오른쪽 바다쪽 바닥(아래쪽)
+  // 물 수면: 수평선. level=0이면 바닥 근처, level=1이면 높이 차오름
+  const waterY = sandRightY - level*(sandRightY - sandLeftY*0.7);
+  // 바닷물(수평 수면 아래를 채움, 단 모래 바닥 위로만)
+  shctx.fillStyle="rgba(37,99,235,0.78)";
+  shctx.beginPath();
+  shctx.moveTo(0, waterY);
+  shctx.lineTo(SHW, waterY);
+  shctx.lineTo(SHW, SHH);
+  shctx.lineTo(0, SHH);
+  shctx.closePath(); shctx.fill();
+  // 모래(경사 바닥)를 물 위에 덮어 그려서, 물가보다 위쪽 모래가 드러나게
+  shctx.fillStyle="#e3c896";
+  shctx.beginPath();
+  shctx.moveTo(0, sandLeftY);
+  shctx.lineTo(SHW, sandRightY);
+  shctx.lineTo(SHW, SHH);
+  shctx.lineTo(0, SHH);
+  shctx.closePath(); shctx.fill();
+  // 물 수면선(물가보다 바다쪽만 보이도록 클립)
+  shctx.save();
+  shctx.beginPath();
+  shctx.moveTo(0, sandLeftY); shctx.lineTo(SHW, sandRightY); shctx.lineTo(SHW,0); shctx.lineTo(0,0); shctx.closePath();
+  shctx.clip(); // 모래 경사선 위쪽(=물/하늘 영역)만
+  // 다시 물을 그려 모래 위로 덮이지 않게(경사 위 영역에서만 물 보임)
+  shctx.fillStyle="rgba(37,99,235,0.78)";
+  shctx.fillRect(0, waterY, SHW, SHH-waterY);
+  shctx.strokeStyle="rgba(255,255,255,0.8)"; shctx.lineWidth=2;
+  shctx.beginPath(); shctx.moveTo(0,waterY); shctx.lineTo(SHW,waterY); shctx.stroke();
+  shctx.restore();
 }
 // 달 드래그
 function simAngle(cx2,cy2){ const r=simCanvas.getBoundingClientRect(); return Math.atan2((cy2-r.top-scy)/0.82, cx2-r.left-scx); }
@@ -230,12 +313,20 @@ simCanvas.addEventListener("pointerup", ()=>dragging=false);
 simCanvas.addEventListener("pointercancel", ()=>dragging=false);
 spin.addEventListener("input", ()=>{ simTime=parseFloat(spin.value); simDraw(); });
 let lastTs=0;
+let simSpeed = 1;
+const simspeedBtns = document.querySelectorAll(".simspeed-btn");
+simspeedBtns.forEach(b => b.onclick = () => {
+  simSpeed = parseFloat(b.dataset.spd);
+  simspeedBtns.forEach(x => { x.classList.remove("bg-primary","text-white"); x.classList.add("bg-gray-100","text-gray-700"); });
+  b.classList.remove("bg-gray-100","text-gray-700"); b.classList.add("bg-primary","text-white");
+});
 autoBtn.onclick=()=>{ simAuto=!simAuto; autoBtn.textContent=simAuto?"멈추기":"하루 자동으로 돌리기"; if(simAuto){ if(!unlocked.quiz){ unlock("quiz"); showLockMsg("🎉 2부 물때 퀴즈가 열렸어요!"); } lastTs=0; requestAnimationFrame(simLoop);} };
 function simLoop(ts){
   if(!simAuto)return; frameCount++;
   if(!lastTs)lastTs=ts; const dt=(ts-lastTs)/1000; lastTs=ts;
-  simTime+=dt*6; if(simTime>=24)simTime-=24; spin.value=simTime.toFixed(1);
-  if(!dragging){ moonAngle-=(dt*6/24)*(Math.PI*2)/30; if(moonAngle<-Math.PI)moonAngle+=Math.PI*2; }
+  const v = dt*6*simSpeed;
+  simTime+=v; if(simTime>=24)simTime-=24; spin.value=simTime.toFixed(1);
+  if(!dragging){ moonAngle-=(v/24)*(Math.PI*2)/30; if(moonAngle<-Math.PI)moonAngle+=Math.PI*2; }
   simDraw(); requestAnimationFrame(simLoop);
 }
 window.addEventListener("resize", ()=>{ simResize(); simDraw(); });
